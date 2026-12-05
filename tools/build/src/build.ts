@@ -9,10 +9,9 @@
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import less from 'less';
-import { compileStringAsync } from 'sass';
 import { generate } from '../../../packages/engine/src/compiler/codegen';
 import { compileModule, isTypeScriptFile, requiredJsonFiles, scriptModuleId } from '../../../packages/engine/src/compiler/js';
 import { attr, parse, type WxmlNode, type TemplateDefinition, type TemplateMap } from '../../../packages/engine/src/compiler/parser';
@@ -23,6 +22,12 @@ import { tsconfigAliases } from './tsconfig';
 import { buildNpmPackages } from './npm';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+// less / sass 各自几 MB，只有工程里真的用了 .less / .scss 才加载
+const requireModule = createRequire(import.meta.url);
+let lessModule: typeof import('less') | undefined;
+let sassModule: typeof import('sass') | undefined;
+const less = () => (lessModule ??= requireModule('less'));
+const sass = () => (sassModule ??= requireModule('sass'));
 // 引擎产物仍在 packages/engine/dist；内部构建器只负责把项目翻译成静态站点
 const engineDist = path.resolve(here, '../../../packages/engine/dist');
 
@@ -62,7 +67,7 @@ async function compileLess(file: string, root: string): Promise<string> {
     source = `@import (reference) "${relative.startsWith('.') ? relative : `./${relative}`}";\n${source}`;
   }
 
-  const result = await less.render(source, { filename: file, paths: [root, dir] });
+  const result = await less().render(source, { filename: file, paths: [root, dir] });
   return compileWxss(result.css);
 }
 
@@ -73,7 +78,7 @@ async function compileLess(file: string, root: string): Promise<string> {
  */
 async function compileSass(file: string, root: string, theme: Record<string, string>): Promise<string> {
   const source = substituteTheme(fs.readFileSync(file, 'utf8'), theme);
-  const result = await compileStringAsync(source, {
+  const result = await sass().compileStringAsync(source, {
     syntax: file.endsWith('.sass') ? 'indented' : 'scss',
     url: pathToFileURL(file),
     loadPaths: [path.dirname(file), root],
@@ -412,6 +417,8 @@ export async function buildProject(projectDir: string, outDir: string): Promise<
   // 不整目录删除：沙箱 / 安全删除钩子对批量删除会拦截，直接覆盖写即可
   fs.mkdirSync(outDir, { recursive: true });
   fs.copyFileSync(path.join(engineDist, 'runtime.js'), path.join(outDir, 'runtime.js'));
+  // 重依赖（pdfjs / lamejs）单独成文件，引擎首次用到时才注入
+  fs.copyFileSync(path.join(engineDist, 'heavy.js'), path.join(outDir, 'heavy.js'));
   fs.copyFileSync(path.join(engineDist, '../THIRD_PARTY_NOTICES.md'), path.join(outDir, 'THIRD_PARTY_NOTICES.md'));
   fs.cpSync(path.join(engineDist, '../licenses'), path.join(outDir, 'licenses'), { recursive: true });
 

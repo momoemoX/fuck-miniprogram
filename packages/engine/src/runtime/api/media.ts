@@ -17,6 +17,7 @@ import type { ContextShape } from '../contexts';
 import { eventOwner } from '../events';
 import { PcmRecorder } from './pcm-recorder';
 import { AacRecorder, AAC_MEDIA_TYPE } from './aac-recorder';
+import { loadHeavy } from '../heavy';
 import { openPreviewViewer, type PreviewItem, type PreviewViewerHandle } from '../native/preview';
 
 type Listener = (...args: any[]) => void;
@@ -1437,7 +1438,8 @@ export class MediaApi {
               ? 'audio/mp4'
               : '';
           const chunks: Blob[] = [];
-          const recorder = aac ? new AacRecorder(stream, options) : pcm ? new PcmRecorder(stream, options) : new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+          const mp3Encoder = options.format === 'mp3' ? (await loadHeavy()).Mp3Encoder : undefined;
+          const recorder = aac ? new AacRecorder(stream, options) : pcm ? new PcmRecorder(stream, options, mp3Encoder) : new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
           this.recorder = recorder;
           this.recorderStream = stream;
           const startedAt = Date.now();

@@ -1,5 +1,5 @@
 /*! MP3 encoder: @breezystack/lamejs 1.2.7, Alex Zhukov and LAME contributors, LGPL-3.0. See THIRD_PARTY_NOTICES.md. */
-import { Mp3Encoder } from '@breezystack/lamejs';
+import type { Mp3Encoder as Mp3EncoderClass } from '@breezystack/lamejs';
 
 export function encodePcm16(input: readonly Float32Array[], channels: number): Uint8Array<ArrayBuffer> {
   const length = input[0]?.length ?? 0;
@@ -52,12 +52,20 @@ export class PcmRecorder {
   private buffers: Uint8Array<ArrayBuffer>[] = [];
   private pendingBytes = 0;
   private frames = 0;
-  private mp3: Mp3Encoder | null = null;
+  private mp3: Mp3EncoderClass | null = null;
 
-  constructor(private readonly stream: MediaStream, private readonly options: { format: 'wav' | 'PCM' | 'mp3'; sampleRate: number; numberOfChannels: number; encodeBitRate?: number }) {
+  constructor(
+    private readonly stream: MediaStream,
+    private readonly options: { format: 'wav' | 'PCM' | 'mp3'; sampleRate: number; numberOfChannels: number; encodeBitRate?: number },
+    /** mp3 编码器来自按需加载的 heavy.js，调用方在 format === 'mp3' 时传入 */
+    Mp3Encoder?: typeof Mp3EncoderClass
+  ) {
     if (options.numberOfChannels !== 1 && options.numberOfChannels !== 2) throw new Error('numberOfChannels must be 1 or 2');
     this.mimeType = options.format === 'wav' ? 'audio/wav' : options.format === 'mp3' ? 'audio/mpeg' : 'audio/pcm';
-    if (options.format === 'mp3') this.mp3 = new Mp3Encoder(options.numberOfChannels, options.sampleRate, Math.round((options.encodeBitRate ?? 48000) / 1000));
+    if (options.format === 'mp3') {
+      if (!Mp3Encoder) throw new Error('mp3 recording requires the MP3 encoder');
+      this.mp3 = new Mp3Encoder(options.numberOfChannels, options.sampleRate, Math.round((options.encodeBitRate ?? 48000) / 1000));
+    }
   }
 
   get duration() { return Math.round(this.frames / this.options.sampleRate * 1000); }

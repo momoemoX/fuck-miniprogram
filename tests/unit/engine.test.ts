@@ -153,7 +153,7 @@ describe('失效传播', () => {
     expect(hits).toEqual(['list', 'item1']);
   });
 
-  it('整体替换列表时，列表本身和所有项都刷新', () => {
+  it('整体替换列表时只刷新列表本身，项由列表对账按内容变化刷新', () => {
     const { store, hits } = create();
     store.setKeyed('list', item => item.id);
     store.setData({
@@ -163,7 +163,9 @@ describe('失效传播', () => {
       ]
     });
     store.flushSync();
-    expect(hits.sort()).toEqual(['item1', 'item2', 'list']);
+    // `#key` 分支不参与失效传播：项绑定由列表对账（holder.refresh）按项刷新，
+    // 数组整体 setData 不再把内容没变的项重跑一遍
+    expect(hits).toEqual(['list']);
   });
 
   it('销毁 holder 后不再执行', () => {

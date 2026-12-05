@@ -3,7 +3,28 @@ import { refreshDescriptorAttributes } from './wxs-descriptor';
 
 type ClassSource = { name: string; scopes: string[] };
 
+const classNameCache = new WeakMap<any, { scopes: unknown; names: Map<string, string[]> }>();
+
 export function classNames(instance: any, text: string): string[] {
+  // 组件的 __resolveClasses 会读父级传进来的 externalClasses，可能随时变化，不缓存；
+  // 页面的作用域在渲染前就固定了，同一个 class 文本的结果可以直接复用。
+  if (!instance.__resolveClasses) {
+    const scopes = instance.__styleScopes;
+    let entry = classNameCache.get(instance);
+    if (!entry || entry.scopes !== scopes) {
+      entry = { scopes, names: new Map() };
+      classNameCache.set(instance, entry);
+    }
+    const cached = entry.names.get(text);
+    if (cached) return cached;
+    const computed = resolveClassNames(instance, text);
+    entry.names.set(text, computed);
+    return computed;
+  }
+  return resolveClassNames(instance, text);
+}
+
+function resolveClassNames(instance: any, text: string): string[] {
   const sources: ClassSource[] =
     instance.__resolveClasses?.(text) ??
     text

@@ -1,7 +1,7 @@
-import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
-import workerSource from 'pdfjs-dist/build/pdf.worker.min.mjs' with { type: 'text' };
+import { loadHeavy } from './heavy';
 
 export async function showDocument(overlay: HTMLElement, blob: Blob, name: string, register: (close: () => void) => () => void) {
+  // 查看器先同步挂出来，重依赖（pdfjs）在后面按需加载
   const layer = document.createElement('div');
   layer.className = 'fmp-document';
   layer.setAttribute('role', 'dialog');
@@ -16,7 +16,9 @@ export async function showDocument(overlay: HTMLElement, blob: Blob, name: strin
   header.append(title, dismiss);
   layer.append(header, body);
   overlay.appendChild(layer);
-  const workerUrl = URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' }));
+  const { pdfjs, pdfWorker } = await loadHeavy();
+  const { getDocument, GlobalWorkerOptions } = pdfjs;
+  const workerUrl = URL.createObjectURL(new Blob([pdfWorker], { type: 'text/javascript' }));
   GlobalWorkerOptions.workerSrc = workerUrl;
   const loading = getDocument({ data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false });
   let closed = false;

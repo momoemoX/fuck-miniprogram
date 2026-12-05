@@ -50,8 +50,17 @@ export function logicalElements(root: Element): Element[] {
   const elements = range
     ? range.elements().flatMap(element => [element, ...Array.from(element.querySelectorAll('*'))])
     : Array.from(root.querySelectorAll('*'));
-  for (const host of virtualHosts.keys()) if (host !== root && logicalContains(root, host)) elements.push(host);
-  return Array.from(new Set(elements)).sort((a, b) => {
+  // querySelectorAll 与 range 遍历本来就是文档顺序，只有额外并进来的虚拟宿主才需要重排
+  let extra = false;
+  for (const host of virtualHosts.keys()) {
+    if (host !== root && logicalContains(root, host)) {
+      elements.push(host);
+      extra = true;
+    }
+  }
+  const unique = Array.from(new Set(elements));
+  if (!extra) return unique;
+  return unique.sort((a, b) => {
     const position = anchorOf(a).compareDocumentPosition(anchorOf(b));
     return position & Node.DOCUMENT_POSITION_DISCONNECTED
       ? 0

@@ -65,11 +65,20 @@ export function hasBoundAttribute(el: Element, name: string): boolean {
   return !!binding && binding.text === el.getAttribute(name);
 }
 
+/** 这个属性有没有被元素观察：观察中的属性必须照常写入，attributeChangedCallback 可能依赖它 */
+export function observesAttribute(el: Element, name: string): boolean {
+  const observed: string[] = (el.constructor as any).observedAttributes ?? [];
+  return observed.includes(name);
+}
+
 export function writeBooleanAttribute(el: Element, name: string, value: unknown): boolean {
   if (!booleans.has(name)) return false;
-  if (value) el.setAttribute(name, '');
-  else if (enabledByDefault.has(name)) el.setAttribute(name, 'false');
-  else el.removeAttribute(name);
+  const next = value ? '' : enabledByDefault.has(name) ? 'false' : null;
+  // 没人观察且值没变时不重写
+  if (observesAttribute(el, name) || el.getAttribute(name) !== next) {
+    if (next === null) el.removeAttribute(name);
+    else el.setAttribute(name, next);
+  }
   setBoundAttribute(el, name, value, el.getAttribute(name));
   return true;
 }

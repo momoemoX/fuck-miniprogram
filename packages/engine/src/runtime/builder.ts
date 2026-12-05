@@ -11,7 +11,7 @@ import { writeText } from './text';
 import { RenderRange, type RenderParent } from './range';
 import { appendComponent } from './hosts';
 import { exposeWxs } from './wxs';
-import { setBoundAttribute, writeBooleanAttribute } from './attributes';
+import { observesAttribute, setBoundAttribute, writeBooleanAttribute } from './attributes';
 import { loadModule, type ModuleCache } from './modules';
 import { markCatch, markLongPress } from './gesture';
 import {
@@ -141,6 +141,9 @@ export class Builder {
   private templateDepth = 0;
   private projections = new WeakMap<RenderParent, SlotProjection>();
   private moduleCache: ModuleCache = new Map();
+  /** 样式作用域数组与其 join 结果：每个元素都要写一遍 fmp-style，缓存省掉重复 join */
+  private styleScopes?: unknown;
+  private styleAttr?: string;
 
   constructor(
     private readonly store: Store,
@@ -207,14 +210,21 @@ export class Builder {
   private absolute(dep: string[]): string[] {
     const path = this.locals.get(this.current().scope)?.get(dep[0]);
     if (path) return path.concat(dep.slice(1));
-    return dep.slice();
+    return dep;
   }
 
   el(tag: string): Element {
     const el = document.createElement(TAG_PREFIX + tag);
     setEventOwner(el, this.instance);
     if (this.scope) el.setAttribute(this.scope.attr, this.scope.value);
-    if (this.instance.__styleScopes) el.setAttribute('fmp-style', this.instance.__styleScopes.join(' '));
+    const scopes = this.instance.__styleScopes;
+    if (scopes) {
+      if (this.styleScopes !== scopes) {
+        this.styleScopes = scopes;
+        this.styleAttr = scopes.join(' ');
+      }
+      el.setAttribute('fmp-style', this.styleAttr!);
+    }
     return el;
   }
 
@@ -276,7 +286,8 @@ export class Builder {
   txt(parent: Node | RenderRange, value?: string): Text {
     const node = document.createTextNode(value ?? '');
     parent.appendChild(node);
-    writeText(node, value ?? '');
+    // 动态文本由紧随其后的 text() 写入，这里不再先写一遍空串
+    if (value !== undefined) writeText(node, value);
     return node;
   }
 
@@ -301,7 +312,11 @@ export class Builder {
         this.classNodes.add(el);
         this.current().onDispose(() => this.instance.__forgetClasses?.(el));
       }
-    } else el.setAttribute('class', classNames(this.instance, text).join(' '));
+    } else {
+      const classText = classNames(this.instance, text).join(' ');
+      // 没人观察 class 且值没变时不重写
+      if (observesAttribute(el, 'class') || el.getAttribute('class') !== classText) el.setAttribute('class', classText);
+    }
     refreshDescriptorAttributes(el);
   }
 
@@ -339,7 +354,8 @@ export class Builder {
     // 内联 style 里的 rpx 也要换算
     if (name === 'style' && text.includes('rpx')) text = rpxToCalc(text);
     setBoundAttribute(el, name, value, text);
-    el.setAttribute(name, text);
+    // 没人观察这个属性且值没变时不重写：setAttribute 值相同也会触发 attributeChangedCallback
+    if (observesAttribute(el, name) || el.getAttribute(name) !== text) el.setAttribute(name, text);
     if (name === 'style') refreshDescriptorAttributes(el);
   }
 
@@ -643,6 +659,9 @@ export class Builder {
     if (direct) owner.onDispose(this.store.setKeyed(abs, keyFn));
 
     let records: ItemRecord[] = [];
+    /** 上一轮对账后的键序列；键没变时下一轮可以跳过增删与重排 */
+    let lastKeys: string[] | null = null;
+    let lastKeysUnique = false;
 
     const createRecord = (item: any, index: number | string, key: string): ItemRecord => {
       const el = this.range(parent);
@@ -664,12 +683,53 @@ export class Builder {
 
     const diff = () => {
       const value = options.get(owner.scope);
-      const entries: Array<[number | string, any]> = Array.isArray(value)
-        ? Array.from(value, (item, index) => [index, item])
-        : value && typeof value === 'object'
-          ? Object.entries(value)
-          : [];
-      const nextKeys = entries.map(([index, item]) => String(keyFn(item, index)));
+      const items: any[] = [];
+      const indices: Array<number | string> = [];
+      const nextKeys: string[] = [];
+      if (Array.isArray(value)) {
+        for (let index = 0; index < value.length; index++) {
+          const item = value[index];
+          items.push(item);
+          indices.push(index);
+          nextKeys.push(String(keyFn(item, index)));
+        }
+      } else if (value && typeof value === 'object') {
+        for (const [index, item] of Object.entries(value)) {
+          items.push(item);
+          indices.push(index);
+          nextKeys.push(String(keyFn(item, index)));
+        }
+      }
+
+      // 键与顺序都没变、且上一轮键唯一、且没有节点被摘走时，完整流程的结果是
+      // 「零增删、零移动」，只需要刷新引用变了的项。
+      if (direct && lastKeys && lastKeysUnique && lastKeys.length === nextKeys.length) {
+        let settled = true;
+        for (let i = 0; i < nextKeys.length; i++) {
+          if (lastKeys[i] !== nextKeys[i] || !records[i].el.parentNode) {
+            settled = false;
+            break;
+          }
+        }
+        if (settled) {
+          for (let i = 0; i < nextKeys.length; i++) {
+            const record = records[i];
+            const item = items[i];
+            const index = indices[i];
+            if (record.item !== item || record.index !== index) {
+              const unchanged = record.index === index && equalData(record.item, item);
+              record.item = item;
+              record.index = index;
+              const scope = record.holder.scope;
+              scope[itemName] = item;
+              scope[indexName] = index;
+              if (!unchanged) record.holder.refresh();
+            }
+          }
+          this.projections.get(parent)?.refresh();
+          return;
+        }
+      }
 
       const byKey = new Map<string, ItemRecord>();
       for (const record of records) byKey.set(record.key, record);
@@ -684,20 +744,23 @@ export class Builder {
         }
       }
 
-      for (let i = 0; i < entries.length; i++) {
+      for (let i = 0; i < nextKeys.length; i++) {
         const key = nextKeys[i];
-        const [index, item] = entries[i];
+        const index = indices[i];
+        const item = items[i];
         let record = byKey.get(key);
 
         if (!record) {
           record = createRecord(item, index, key);
         } else if (record.item !== item || record.index !== index || !direct) {
+          // 内容没变（数组整体 setData 会给每一项换新引用）时不必重跑绑定
+          const unchanged = direct && record.index === index && equalData(record.item, item);
           record.item = item;
           record.index = index;
           const scope = record.holder.scope;
           scope[itemName] = item;
           scope[indexName] = index;
-          record.holder.refresh();
+          if (!unchanged) record.holder.refresh();
         }
 
         next.push(record);
@@ -706,12 +769,16 @@ export class Builder {
 
       // 重排：从前往后保证「当前项紧跟在上一项之后」，只有真正错位的节点才移动。
       // 倒序遍历会把末尾被顶开的项全部挪一遍，moved 生命周期就会多触发。
+      // 游标取「仍在容器里的最靠前的旧项」，直接按文档顺序扫容器即可，不必逐项比较位置。
       const container = parent instanceof RenderRange ? parent.end.parentNode : parent;
+      const starts = new Set<Node>();
+      for (const record of records) starts.add(record.el.start);
       let cursor: Node = anchor;
-      for (const record of records) {
-        const start = record.el.start;
-        if (start.parentNode !== container) continue;
-        if (cursor === anchor || (cursor.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_PRECEDING) !== 0) cursor = start;
+      for (let node = container?.firstChild ?? null; node; node = node.nextSibling) {
+        if (starts.has(node)) {
+          cursor = node;
+          break;
+        }
       }
       const moved: Element[] = [];
       for (const record of next) {
@@ -724,6 +791,8 @@ export class Builder {
       }
 
       records = next;
+      lastKeys = nextKeys;
+      lastKeysUnique = alive.size === nextKeys.length;
       this.projections.get(parent)?.refresh();
       notifyComponentMoves(moved);
     };

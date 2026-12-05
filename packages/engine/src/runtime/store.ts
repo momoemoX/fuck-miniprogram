@@ -9,6 +9,11 @@
 export type Dep = string[];
 
 function viewValue(value: any) {
+  // 标量走 JSON 往返是恒等变换（NaN / Infinity / -0 除外），直接返回省掉两次序列化
+  if (value === null) return null;
+  const type = typeof value;
+  if (type === 'string' || type === 'boolean') return value;
+  if (type === 'number') return Number.isFinite(value) ? (value === 0 ? 0 : value) : null;
   if (value instanceof Date) return {};
   const serialized = JSON.stringify(value, function (key, v) {
     return this && this[key] instanceof Date ? {} : v;
@@ -107,7 +112,10 @@ export class Holder {
 
   refresh() {
     for (const effect of this.effects) {
-      if (effect.active) effect.run();
+      if (effect.active) {
+        this.store.markRan(effect);
+        effect.run();
+      }
     }
     for (const child of this.children) child.refresh();
   }
@@ -122,6 +130,11 @@ export class Store {
   private postFlush: Array<() => void> = [];
   private commits = new Set<() => void>();
   private flushing = false;
+  /**
+   * 本轮 flush 里已经跑过的 effect。列表对账用 holder.refresh() 重跑命中项的绑定，
+   * 而这些绑定同时也被失效传播标进了 pending；同一轮里再跑一遍是纯冗余。
+   */
+  private ran = new Set<Effect>();
 
   /** 统计：执行过的绑定次数，用来验证"只更新一个节点" */
   stats = { runs: 0, flushes: 0 };
@@ -143,8 +156,7 @@ export class Store {
   }
 
   register(deps: Dep[], run: () => void, holder: Holder, deep = true): Effect {
-    deps = Array.from(new Map(deps.map(dep => [JSON.stringify(dep), dep])).values());
-    const effect: Effect = { deps, run, active: true, deep };
+    const effect: Effect = { deps: [], run, active: true, deep };
     for (const dep of deps) {
       let node = this.root;
       for (const segment of dep) {
@@ -155,7 +167,10 @@ export class Store {
         }
         node = child;
       }
+      // 同一路径重复声明时节点里已经有这个 effect，跳过即可（等价于按路径去重）
+      if (node.effects.has(effect)) continue;
       node.effects.add(effect);
+      effect.deps.push(dep);
     }
     holder.effects.push(effect);
     return effect;
@@ -338,7 +353,15 @@ export class Store {
     for (const effect of node.effects) {
       if (effect.active) this.pending.add(effect);
     }
-    for (const child of node.children.values()) this.collect(child);
+    // wx:for 列表项的绑定挂在 `#key` 分支下，由列表对账按项刷新；
+    // 这里不顺着 `#key` 往下收集，否则数组整体 setData 会把所有项重跑一遍。
+    for (const [segment, child] of node.children) {
+      if (!segment.startsWith(KEY_MARK)) this.collect(child);
+    }
+  }
+
+  markRan(effect: Effect) {
+    if (this.flushing) this.ran.add(effect);
   }
 
   private schedule() {
@@ -351,10 +374,11 @@ export class Store {
     this.flushing = true;
     const effects = Array.from(this.pending);
     this.pending.clear();
+    this.ran.clear();
     this.stats.flushes++;
     try {
       for (const effect of effects) {
-        if (!effect.active) continue;
+        if (!effect.active || this.ran.has(effect)) continue;
         this.stats.runs++;
         effect.run();
       }
@@ -362,6 +386,7 @@ export class Store {
       for (const callback of callbacks) callback();
     } finally {
       this.flushing = false;
+      this.ran.clear();
     }
   }
 }
@@ -437,12 +462,12 @@ function assign(data: any, segments: string[], value: any) {
 }
 
 /** 写时复制：返回新的根，路径上的容器逐层浅拷贝，其余分支共享 */
-function assignSnapshot(data: any, segments: string[], value: any): any {
-  if (!segments.length) return value;
-  const [head, ...rest] = segments;
+function assignSnapshot(data: any, segments: string[], value: any, from = 0): any {
+  if (from >= segments.length) return value;
+  const head = segments[from];
   const base = data != null && typeof data === 'object' ? data : /^\d+$/.test(head) ? [] : {};
   const copy: any = Array.isArray(base) ? base.slice() : { ...base };
-  writeField(copy, head, rest.length ? assignSnapshot(base[head], rest, value) : value);
+  writeField(copy, head, from + 1 < segments.length ? assignSnapshot(base[head], segments, value, from + 1) : value);
   return copy;
 }
 

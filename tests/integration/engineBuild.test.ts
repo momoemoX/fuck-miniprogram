@@ -33,6 +33,28 @@ describe.skipIf(!fs.existsSync(compiler))('引擎构建产物', () => {
     expect(fs.readFileSync(path.join(output, 'licenses/GPL-3.0.txt'), 'utf8')).toContain('GNU GENERAL PUBLIC LICENSE');
   });
 
+  it('重依赖拆成 heavy.js，runtime.js 不再内联 pdfjs / lamejs', () => {
+    const heavyProject = createProject({
+      'app.json': { pages: ['pages/index'] },
+      'app.js': 'App({})',
+      'pages/index.js': 'Page({ data: { title: "hello" } })',
+      'pages/index.wxml': '<text>{{title}}</text>'
+    });
+    try {
+      const output = path.join(heavyProject, 'output');
+      execFileSync(process.execPath, [compiler, heavyProject, output]);
+      const runtime = fs.readFileSync(path.join(output, 'runtime.js'), 'utf8');
+      expect(fs.existsSync(path.join(output, 'heavy.js'))).toBe(true);
+      expect(fs.readFileSync(path.join(output, 'heavy.js'), 'utf8')).toContain('__FMP_HEAVY__');
+      // 引擎本体按需注入 heavy.js，不含 pdfjs / lamejs 实体
+      expect(runtime).toContain('heavy.js');
+      expect(runtime).not.toContain('PDFDocumentProxy');
+      expect(runtime).not.toMatch(/class Mp3Encoder/);
+    } finally {
+      fs.rmSync(heavyProject, { recursive: true, force: true });
+    }
+  });
+
   it('app.json 的 debug 进入 boot 配置（getAppBaseInfo().enableDebug 的初始值）', () => {
     const debugProject = createProject({
       'app.json': { pages: ['pages/index'], debug: true },

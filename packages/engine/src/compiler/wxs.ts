@@ -1,4 +1,5 @@
-import ts from 'typescript';
+import type ts from 'typescript';
+import { typescript } from './typescript';
 
 const globals = new Set([
   'undefined',
@@ -25,38 +26,44 @@ const globals = new Set([
 ]);
 
 function propertyName(node: ts.Identifier): boolean {
+  const compiler = typescript();
   const parent = node.parent;
   return (
-    (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
-    ((ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent) || ts.isGetAccessor(parent) || ts.isSetAccessor(parent)) &&
+    (compiler.isPropertyAccessExpression(parent) && parent.name === node) ||
+    ((compiler.isPropertyAssignment(parent) ||
+      compiler.isMethodDeclaration(parent) ||
+      compiler.isGetAccessor(parent) ||
+      compiler.isSetAccessor(parent)) &&
       parent.name === node)
   );
 }
 
 function hiddenGlobals(file: ts.SourceFile): string[] {
+  const compiler = typescript();
   const options: ts.CompilerOptions = { allowJs: true, noLib: true, noResolve: true, allowNonTsExtensions: true };
-  const host = ts.createCompilerHost(options);
+  const host = compiler.createCompilerHost(options);
   host.getSourceFile = name => (name === file.fileName ? file : undefined);
   host.fileExists = name => name === file.fileName;
   host.readFile = name => (name === file.fileName ? file.text : undefined);
-  const checker = ts.createProgram([file.fileName], options, host).getTypeChecker();
+  const checker = compiler.createProgram([file.fileName], options, host).getTypeChecker();
   const hidden = new Set<string>();
   const visit = (node: ts.Node) => {
-    if (ts.isIdentifier(node) && !globals.has(node.text)) {
+    if (compiler.isIdentifier(node) && !globals.has(node.text)) {
       const parent = node.parent;
-      const symbol = ts.isShorthandPropertyAssignment(parent)
+      const symbol = compiler.isShorthandPropertyAssignment(parent)
         ? checker.getShorthandAssignmentValueSymbol(parent)
         : checker.getSymbolAtLocation(node);
       if (!propertyName(node) && !symbol?.declarations?.some(declaration => declaration !== file && declaration.getSourceFile() === file))
         hidden.add(node.text);
     }
-    ts.forEachChild(node, visit);
+    compiler.forEachChild(node, visit);
   };
   visit(file);
   return [...hidden];
 }
 
 export function compileWxs(source: string): string {
+  const ts = typescript();
   const file = ts.createSourceFile('/module.wxs.js', source, ts.ScriptTarget.ESNext, true, ts.ScriptKind.JS);
   const identifiers = new Set<string>();
   const collect = (node: ts.Node) => {

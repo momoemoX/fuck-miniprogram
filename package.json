@@ -14,7 +14,8 @@
     "dev:starter": "pnpm --filter @fuck-miniprogram/cli exec node dist/index.js dev examples/starter",
     "dev:showcase": "pnpm --filter @fuck-miniprogram/cli exec node dist/index.js dev examples/showcase",
     "conformance": "node scripts/run-conformance.mjs --visual --interactive --driver",
-    "conformance:coverage": "node scripts/usage-coverage.mjs"
+    "conformance:coverage": "node scripts/usage-coverage.mjs",
+    "bench": "node scripts/bench/run.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

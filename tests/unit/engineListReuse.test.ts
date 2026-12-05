@@ -106,4 +106,43 @@ describe('列表复用与快照', () => {
     expect(events).not.toContain('detached:z');
     expect((await labels()).props).toEqual(['Gamma', 'Alpha2', 'Updated']);
   });
+
+  it('整体替换列表但内容没变时不动 DOM，内容变了才更新对应项', async () => {
+    await page.evaluate(() => {
+      (globalThis as any).__page.setData({
+        rows: [
+          { code: 'a', label: 'Alpha' },
+          { code: 'b', label: 'Beta' },
+          { code: 'c', label: 'Gamma' }
+        ]
+      });
+    });
+    await settle();
+
+    const observe = (body: string) =>
+      page.evaluate(async source => {
+        const root = document.querySelector('fmp-page')!;
+        const seen: string[] = [];
+        const observer = new MutationObserver(records => {
+          for (const record of records) seen.push(record.type);
+        });
+        observer.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
+        const page = (globalThis as any).__page;
+        // eslint-disable-next-line no-new-func
+        new Function('page', source)(page);
+        await new Promise(resolve => setTimeout(resolve, 40));
+        observer.disconnect();
+        return seen;
+      }, body);
+
+    // 每一项都换了新引用，但内容一样：不该有任何 DOM 写入
+    const unchanged = await observe('page.setData({ rows: page.data.rows.map(row => ({ ...row })) });');
+    expect(unchanged).toEqual([]);
+
+    const changed = await observe(
+      'page.setData({ rows: page.data.rows.map((row, index) => (index === 1 ? { ...row, label: "Changed" } : { ...row })) });'
+    );
+    expect(changed.length).toBeGreaterThan(0);
+    expect(await labels()).toEqual({ props: ['Alpha', 'Changed', 'Gamma'], plain: ['Alpha', 'Changed', 'Gamma'] });
+  });
 });
