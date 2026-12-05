@@ -1,0 +1,90 @@
+/*
+ * 内置宿主基线样式
+ *
+ * 这里只放 fmp-* 宿主标签自身的盒模型与内置皮肤；尺寸差异统一收敛到自定义属性，
+ * 标签块只声明自己覆盖的值，方便按宿主单独调整而不动共享规则。
+ */
+
+/* 实时音视频宿主：共用底色与裁剪，宽高由标签块覆盖 */
+fmp-live-player,
+fmp-live-pusher {
+  --fmp-live-surface: #000;
+  --fmp-live-width: 100%;
+  --fmp-live-height: auto;
+  position: relative;
+  overflow: hidden;
+  width: var(--fmp-live-width);
+  height: var(--fmp-live-height);
+  background-color: var(--fmp-live-surface);
+}
+
+fmp-live-player {
+  --fmp-live-width: 300px;
+  --fmp-live-height: 225px;
+  display: inline-block;
+  line-height: 0;
+}
+
+fmp-live-pusher {
+  display: block;
+}
+
+/* 推流占位层贴满宿主（占位内容由宿主实现或桥接方注入） */
+fmp-live-pusher > .fmp-live-pusher__placeholder {
+  position: absolute;
+  inset: 0;
+}
+
+/* 功能页导航默认参与文档流，自身不撑出额外盒子 */
+fmp-functional-page-navigator {
+  width: auto;
+  height: auto;
+  display: block;
+}
+
+/* 广告宿主：被页面隐藏或透明化时仍要占位可见，两个关键字不可丢 */
+fmp-ad {
+  width: 100%;
+  pointer-events: auto;
+  display: block !important;
+  opacity: 1 !important;
+}
+
+/* 相机与 web-view 撑满父内容宽度，高度交给各自内部结构 */
+fmp-web-view,
+fmp-camera {
+  width: 100%;
+}
+
+/* 地图宿主内置皮肤：画布铺满，署名层固定左下 */
+fmp-map > .fmp-map__canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+fmp-map > .fmp-map__attribution {
+  --fmp-map-attribution-color: #8a8a8a;
+  position: absolute;
+  left: 8px;
+  bottom: 6px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+  font-size: 10px;
+  color: var(--fmp-map-attribution-color);
+}
+
+fmp-map .fmp-map__logo {
+  --fmp-map-logo-surface: #1a8cff;
+  padding: 1px 4px;
+  border-radius: 2px;
+  background: var(--fmp-map-logo-surface);
+  color: #fff;
+  font-size: 10px;
+}

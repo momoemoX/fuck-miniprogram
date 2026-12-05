@@ -1,0 +1,23 @@
+{
+  "name": "@fuck-miniprogram/internal-build",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Internal project builder for tests and the conformance runner. Not published.",
+  "type": "module",
+  "main": "./dist/build.js",
+  "scripts": {
+    "build": "pnpm typecheck && tsup",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fuck-miniprogram/engine": "workspace:*",
+    "less": "^4.9.1",
+    "sass": "^1.108.2",
+    "typescript": "^5.3.2"
+  },
+  "devDependencies": {
+    "@types/less": "^3.0.8",
+    "tsup": "^8.0.1"
+  },
+  "license": "MIT"
+}
