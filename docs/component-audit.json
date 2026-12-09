@@ -1,0 +1,436 @@
+{
+  "view": {
+    "implemented": true,
+    "class": null,
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "scroll-view": {
+    "implemented": true,
+    "class": "WxScrollView",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 24,
+    "eventCount": 10
+  },
+  "swiper": {
+    "implemented": true,
+    "class": "WxSwiper",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 17,
+    "eventCount": 3
+  },
+  "swiper-item": {
+    "implemented": true,
+    "class": null,
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "movable-area": {
+    "implemented": true,
+    "class": null,
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "movable-view": {
+    "implemented": true,
+    "class": "WxMovableView",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "cover-view": {
+    "implemented": true,
+    "class": "WxCoverView",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "cover-image": {
+    "implemented": true,
+    "class": "WxCoverImage",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 2,
+    "eventCount": 2
+  },
+  "page-container": {
+    "implemented": true,
+    "class": "WxPageContainer",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "root-portal": {
+    "implemented": true,
+    "class": "WxRootPortal",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "match-media": {
+    "implemented": true,
+    "class": "WxMatchMedia",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "icon": {
+    "implemented": true,
+    "class": "WxIcon",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "progress": {
+    "implemented": true,
+    "class": "WxProgress",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "rich-text": {
+    "implemented": true,
+    "class": "WxRichText",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 3,
+    "eventCount": 0
+  },
+  "selection": {
+    "implemented": true,
+    "class": "WxSelection",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 1,
+    "eventCount": 1
+  },
+  "text": {
+    "implemented": true,
+    "class": "WxText",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 4,
+    "eventCount": 0
+  },
+  "button": {
+    "implemented": true,
+    "class": "WxButton",
+    "missingAttrs": [
+      {
+        "name": "createliveactivity",
+        "absent": false
+      }
+    ],
+    "missingEvents": [],
+    "attrCount": 22,
+    "eventCount": 9
+  },
+  "checkbox": {
+    "implemented": true,
+    "class": "WxCheckbox",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "checkbox-group": {
+    "implemented": true,
+    "class": "WxCheckboxGroup",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "editor": {
+    "implemented": true,
+    "class": "WxEditor",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "form": {
+    "implemented": true,
+    "class": "WxForm",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "input": {
+    "implemented": true,
+    "class": "WxInput",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 26,
+    "eventCount": 7
+  },
+  "label": {
+    "implemented": true,
+    "class": "WxLabel",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "picker": {
+    "implemented": true,
+    "class": "WxPicker",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 3,
+    "eventCount": 1
+  },
+  "picker-view": {
+    "implemented": true,
+    "class": "WxPickerView",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 6,
+    "eventCount": 3
+  },
+  "picker-view-column": {
+    "implemented": false,
+    "class": null,
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "radio": {
+    "implemented": true,
+    "class": "WxRadio",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "radio-group": {
+    "implemented": true,
+    "class": "WxRadioGroup",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "slider": {
+    "implemented": true,
+    "class": "WxSlider",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "switch": {
+    "implemented": true,
+    "class": "WxSwitch",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "textarea": {
+    "implemented": true,
+    "class": "WxTextarea",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 21,
+    "eventCount": 6
+  },
+  "functional-page-navigator": {
+    "implemented": true,
+    "class": "WxFunctionalPageNavigator",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 3,
+    "eventCount": 3
+  },
+  "navigator": {
+    "implemented": true,
+    "class": "WxNavigator",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 13,
+    "eventCount": 3
+  },
+  "audio": {
+    "implemented": true,
+    "class": "FmpAudio",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "camera": {
+    "implemented": true,
+    "class": "WxCamera",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 5,
+    "eventCount": 4
+  },
+  "image": {
+    "implemented": true,
+    "class": "WxImage",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 6,
+    "eventCount": 2
+  },
+  "live-player": {
+    "implemented": true,
+    "class": "WxLivePlayer",
+    "missingAttrs": [
+      {
+        "name": "bindstatechange",
+        "absent": true
+      },
+      {
+        "name": "bindfullscreenchange",
+        "absent": true
+      },
+      {
+        "name": "bindnetstatus",
+        "absent": true
+      },
+      {
+        "name": "bindaudiovolumenotify",
+        "absent": true
+      },
+      {
+        "name": "bindenterpictureinpicture",
+        "absent": true
+      },
+      {
+        "name": "bindleavepictureinpicture",
+        "absent": true
+      },
+      {
+        "name": "bindcastinguserselect",
+        "absent": true
+      },
+      {
+        "name": "bindcastingstatechange",
+        "absent": true
+      },
+      {
+        "name": "bindcastinginterrupt",
+        "absent": true
+      }
+    ],
+    "missingEvents": [],
+    "attrCount": 29,
+    "eventCount": 0
+  },
+  "live-pusher": {
+    "implemented": true,
+    "class": "WxLivePusher",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 41,
+    "eventCount": 9
+  },
+  "video": {
+    "implemented": true,
+    "class": "WxVideo",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 47,
+    "eventCount": 16
+  },
+  "ad": {
+    "implemented": true,
+    "class": "FmpAd",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "official-account": {
+    "implemented": true,
+    "class": "WxOfficialAccount",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "open-data": {
+    "implemented": true,
+    "class": "WxOpenData",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 5,
+    "eventCount": 1
+  },
+  "web-view": {
+    "implemented": true,
+    "class": "WxWebView",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "navigation-bar": {
+    "implemented": true,
+    "class": "WxNavigationBar",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "page-meta": {
+    "implemented": true,
+    "class": "WxPageMeta",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 11,
+    "eventCount": 3
+  },
+  "channel-live": {
+    "implemented": true,
+    "class": "WxChannelLive",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "voip-room": {
+    "implemented": true,
+    "class": "WxVoipRoom",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 4,
+    "eventCount": 1
+  },
+  "keyboard-accessory": {
+    "implemented": true,
+    "class": "WxKeyboardAccessory",
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  },
+  "aria-component": {
+    "implemented": false,
+    "class": null,
+    "missingAttrs": [],
+    "missingEvents": [],
+    "attrCount": 0,
+    "eventCount": 0
+  }
+}
