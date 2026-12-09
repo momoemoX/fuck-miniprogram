@@ -25,10 +25,16 @@ function printHelp() {
 fuck-miniprogram (fmp) — dev server for Mini Program source projects on the Web
 
 Usage:
-  fmp dev <project-dir> [--port 3000] [--out .tmp/web]
+  fmp dev <project-dir> [--port 3000] [--out .tmp/web] [--platform <file>]
+
+  --platform <file>  appends a browser script to boot.js — it runs after the
+                     runtime starts and before the app launches, e.g. to install
+                     globalThis.__FMP_PLATFORM__ mocks and CacheManager routes
+                     without touching the project.
 
 Examples:
   fmp dev ./examples/starter
+  fmp dev ./examples/starter --platform ./dev/mock-platform.js
 `);
 }
 
@@ -91,7 +97,7 @@ const MIME: Record<string, string> = {
 
 const RELOAD_SCRIPT = `<script>new EventSource('/__fmp_reload').onmessage = () => location.reload();</script>`;
 
-async function runDev(projectDir: string, outDir: string, requestedPort: number) {
+async function runDev(projectDir: string, outDir: string, requestedPort: number, platformFile: string | null) {
   if (!compileProject(projectDir, outDir)) process.exit(1);
 
   const resolvedOut = path.resolve(outDir);
@@ -144,7 +150,17 @@ async function runDev(projectDir: string, outDir: string, requestedPort: number)
       return;
     }
     if (path.basename(file) === 'boot.js') {
-      res.writeHead(200, { 'content-type': MIME['.js'] }).end(PROXY_BOOT_PRELUDE + fs.readFileSync(file, 'utf8'));
+      let platform = '';
+      if (platformFile) {
+        try {
+          platform = `${fs.readFileSync(platformFile, 'utf8')}\n`;
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' }).end(`[fmp] failed to read --platform file: ${message}`);
+          return;
+        }
+      }
+      res.writeHead(200, { 'content-type': MIME['.js'] }).end(PROXY_BOOT_PRELUDE + fs.readFileSync(file, 'utf8') + platform);
       return;
     }
     res.writeHead(200, { 'content-type': MIME[ext] ?? 'application/octet-stream' });
@@ -161,7 +177,9 @@ async function runDev(projectDir: string, outDir: string, requestedPort: number)
   console.log(`\n  fuck-miniprogram dev server`);
   console.log(`  URL      http://localhost:${port}`);
   console.log(`  Project  ${projectDir}`);
-  console.log(`  Output   ${outDir}\n`);
+  console.log(`  Output   ${outDir}`);
+  if (platformFile) console.log(`  Platform ${platformFile}`);
+  console.log('');
 
   let timer: NodeJS.Timeout | null = null;
   let building = false;
@@ -181,9 +199,17 @@ async function runDev(projectDir: string, outDir: string, requestedPort: number)
     }, 120);
   });
 
+  const platformWatcher = platformFile
+    ? fs.watch(path.dirname(platformFile), (_event, filename) => {
+        if (!filename || path.basename(filename.toString()) !== path.basename(platformFile)) return;
+        for (const client of clients) client.write('data: reload\n\n');
+      })
+    : null;
+
   const shutdown = () => {
     if (timer) clearTimeout(timer);
     watcher.close();
+    platformWatcher?.close();
     proxy.flush();
     for (const client of clients) client.end();
     clients.clear();
@@ -203,7 +229,7 @@ async function main() {
   const positional = args.slice(1).filter((arg, idx, list) => {
     if (arg.startsWith('-')) return false;
     const prev = list[idx - 1];
-    return prev !== '--port' && prev !== '--out' && prev !== '-o';
+    return prev !== '--port' && prev !== '--out' && prev !== '-o' && prev !== '--platform';
   });
   const projectDir = path.resolve(process.cwd(), positional[0] ?? '.');
   if (!fs.existsSync(projectDir)) {
@@ -214,7 +240,17 @@ async function main() {
   if (cmd === 'dev') {
     const outDir = path.resolve(process.cwd(), option(args, '--out') ?? option(args, '-o') ?? '.tmp/web');
     const port = Number(option(args, '--port', '3000'));
-    await runDev(projectDir, outDir, Number.isFinite(port) ? port : 3000);
+    const platformArg = option(args, '--platform');
+    if (args.includes('--platform') && !platformArg) {
+      console.error('[fmp] --platform requires a file path');
+      process.exit(1);
+    }
+    const platformFile = platformArg ? path.resolve(process.cwd(), platformArg) : null;
+    if (platformFile && (!fs.existsSync(platformFile) || !fs.statSync(platformFile).isFile())) {
+      console.error(`[fmp] --platform file not found: ${platformFile}`);
+      process.exit(1);
+    }
+    await runDev(projectDir, outDir, Number.isFinite(port) ? port : 3000, platformFile);
     return;
   }
 
