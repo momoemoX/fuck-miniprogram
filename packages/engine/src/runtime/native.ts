@@ -193,6 +193,8 @@ class WxInput extends HTMLElement {
       this.input.style.background = 'transparent';
       this.input.style.font = 'inherit';
       this.input.style.color = 'inherit';
+      // 原生 input 的 text-align 默认不复用宿主计算值；补齐后才能继承 WXSS 的 text-align
+      this.input.style.textAlign = 'inherit';
       // 原生事件不再冒泡出去，统一换成小程序语义的 CustomEvent（带 detail.value）
       this.input.addEventListener('input', event => {
         event.stopPropagation();
@@ -308,7 +310,7 @@ class WxTextarea extends HTMLElement {
     const initial = !this.area.parentNode;
     if (initial) {
       this.area.style.cssText =
-        'position:absolute;width:100%;height:100%;padding:0;border:0;outline:none;background:transparent;font:inherit;line-height:1.2;color:inherit;resize:none';
+        'position:absolute;left:0;top:0;width:100%;height:100%;box-sizing:border-box;padding:inherit;border:0;outline:none;background:transparent;font:inherit;line-height:1.2;color:inherit;text-align:inherit;resize:none';
       this.area.addEventListener('input', event => {
         event.stopPropagation();
         const value = this.emit('input', { value: this.area.value, cursor: this.area.selectionStart ?? this.area.value.length, keyCode: this.lastKeyCode });
@@ -1721,7 +1723,7 @@ class WxMovableView extends HTMLElement {
   }
 }
 
-/** 轮播：横向 scroll-snap，滚动停下后按页触发 change */
+/** 轮播：scroll-snap 视口；circular 用锚点回中布局实现无限循环，切换动画按 duration 用 rAF 推进 */
 class WxSwiper extends HTMLElement {
   static observedAttributes = [
     'current',
@@ -1734,6 +1736,7 @@ class WxSwiper extends HTMLElement {
     'clip',
     'indicator-dots',
     'duration',
+    'easing-function',
     'display-multiple-items',
     'previous-margin',
     'next-margin',
@@ -1744,15 +1747,19 @@ class WxSwiper extends HTMLElement {
   private viewport = document.createElement('div');
   private surface = document.createElement('div');
   private extentMarker = document.createElement('div');
-  private resize = new ResizeObserver(() => { this.syncStyle(); this.applyCurrent(false); });
+  private resize = new ResizeObserver(() => this.resetLayout());
   private internalCurrent = false;
-  private transitionEpoch = 0;
-  private controlledIndex: number | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private scrollTimer: ReturnType<typeof setTimeout> | null = null;
   private dots: HTMLElement | null = null;
+  private dotIndex = 0;
   private lastPosition?: number;
   private drag?: { id: number; start: number; offset: number };
+  private touching = false;
+  private animationFrame: number | null = null;
+  private navigating = false;
+  /** circular 布局锚点：动画期间不随 current 属性移动，落位后再回中 */
+  private layoutIndex = 0;
 
   constructor() {
     super();
@@ -1763,6 +1770,8 @@ class WxSwiper extends HTMLElement {
     this.viewport.className = 'viewport';
     this.viewport.addEventListener('pointerdown', event => {
       if (event.pointerType !== 'mouse' || event.button !== 0) return;
+      this.stopAnimation();
+      this.navigating = false;
       const vertical = this.hasAttribute('vertical');
       this.drag = { id: event.pointerId, start: vertical ? event.clientY : event.clientX, offset: vertical ? this.viewport.scrollTop : this.viewport.scrollLeft };
       this.viewport.style.scrollSnapType = 'none';
@@ -1792,8 +1801,26 @@ class WxSwiper extends HTMLElement {
     };
     this.viewport.addEventListener('pointerup', endDrag);
     this.viewport.addEventListener('pointercancel', endDrag);
+    // 触摸走原生滚动；手势期间挂起动画与落位判定
+    this.viewport.addEventListener(
+      'touchstart',
+      () => {
+        this.touching = true;
+        this.stopAnimation();
+        this.navigating = false;
+      },
+      { passive: true }
+    );
+    const endTouch = () => {
+      if (!this.touching) return;
+      this.touching = false;
+      this.armSettle();
+      this.syncAutoplay();
+    };
+    this.viewport.addEventListener('touchend', endTouch, { passive: true });
+    this.viewport.addEventListener('touchcancel', endTouch, { passive: true });
     const slot = document.createElement('slot');
-    slot.addEventListener('slotchange', () => { this.syncStyle(); this.syncDots(); this.applyCurrent(false); });
+    slot.addEventListener('slotchange', () => this.resetLayout());
     this.extentMarker.style.cssText = 'position:absolute;width:1px;height:1px;pointer-events:none';
     this.viewport.append(slot, this.extentMarker);
     this.surface.appendChild(this.viewport);
@@ -1803,24 +1830,10 @@ class WxSwiper extends HTMLElement {
   connectedCallback() {
     if (!elementStates.swiperReady.has(this)) {
       elementStates.swiperReady.add(this);
-      this.viewport.addEventListener('scroll', () => {
-        const vertical = this.hasAttribute('vertical');
-        const position = vertical ? this.viewport.scrollTop : this.viewport.scrollLeft;
-        const previous = this.lastPosition ?? position;
-        this.lastPosition = position;
-        const moved = position - previous;
-        // 官方 transition：swiper-item 位置发生改变时触发，detail { dx, dy }
-        if (moved) {
-          this.dispatchEvent(
-            new CustomEvent('transition', { detail: vertical ? { dx: 0, dy: -moved } : { dx: -moved, dy: 0 } })
-          );
-        }
-        if (this.scrollTimer) clearTimeout(this.scrollTimer);
-        this.scrollTimer = setTimeout(() => this.settle(), 120);
-      });
+      this.viewport.addEventListener('scroll', () => this.onScroll());
       this.syncStyle();
       this.syncDots();
-      requestAnimationFrame(() => this.applyCurrent(false));
+      requestAnimationFrame(() => this.resetLayout());
     }
     this.resize.observe(this);
     this.syncAutoplay();
@@ -1829,47 +1842,240 @@ class WxSwiper extends HTMLElement {
   disconnectedCallback() {
     this.resize.disconnect();
     this.drag = undefined;
-    this.transitionEpoch++;
-    this.controlledIndex = null;
+    this.touching = false;
+    this.stopAnimation();
+    this.navigating = false;
     if (this.scrollTimer) clearTimeout(this.scrollTimer);
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
   }
 
   attributeChangedCallback(name: string, previous: string | null, value: string | null) {
-    this.syncStyle();
     if (elementStates.swiperReady.has(this)) {
-      const index = name === 'current-item-id' ? this.currentIndex() : Number(value) || 0;
-      if ((name === 'current' || name === 'current-item-id') && previous !== value && !this.internalCurrent && this.items()[index]) {
-        const epoch = ++this.transitionEpoch;
-        this.controlledIndex = index;
-        this.dispatchEvent(new CustomEvent('change', { detail: { current: index, currentItemId: this.items()[index]?.getAttribute('item-id') ?? '', source: '' } }));
-        this.applyCurrent(true);
-        const finish = () => {
-          if (!this.isConnected || epoch !== this.transitionEpoch) return;
-          const target = this.items()[index];
-          if (!target) return;
-          const vertical = this.hasAttribute('vertical');
-          const offset = index * this.itemExtent();
-          const position = vertical ? this.viewport.scrollTop : this.viewport.scrollLeft;
-          if (Math.abs(position - offset) > 1) {
-            requestAnimationFrame(finish);
-            return;
-          }
-          this.controlledIndex = null;
-          this.dispatchEvent(new CustomEvent('animationfinish', { detail: { current: index, currentItemId: this.items()[index]?.getAttribute('item-id') ?? '', source: '' } }));
-        };
-        requestAnimationFrame(finish);
-      } else this.applyCurrent(false);
-    }
+      if (name === 'current' || name === 'current-item-id') {
+        // 内部落位/自动播放自行推进动画，这里只处理外部受控更新
+        if (previous !== value && !this.internalCurrent && this.items()[this.currentIndex()]) this.applyExternal(this.currentIndex());
+      } else this.resetLayout();
+    } else this.syncStyle();
     this.syncDots();
     this.syncAutoplay();
   }
 
-  private syncDots() {
+  private onScroll() {
+    const vertical = this.hasAttribute('vertical');
+    const position = vertical ? this.viewport.scrollTop : this.viewport.scrollLeft;
+    const previous = this.lastPosition ?? position;
+    this.lastPosition = position;
+    const moved = position - previous;
+    // 官方 transition：swiper-item 位置发生改变时触发，detail { dx, dy }
+    if (moved) {
+      this.dispatchEvent(
+        new CustomEvent('transition', { detail: vertical ? { dx: 0, dy: -moved } : { dx: -moved, dy: 0 } })
+      );
+    }
+    // 圆点跟随最近的页，不必等停顿判定
+    if (!this.navigating && this.dots) {
+      const index = this.indexAt(position);
+      if (index !== this.dotIndex) this.syncDots(index);
+    }
+    this.armSettle();
+  }
+
+  private armSettle() {
+    if (this.scrollTimer) clearTimeout(this.scrollTimer);
+    this.scrollTimer = setTimeout(() => this.settle(), 120);
+  }
+
+  private settle() {
+    if (this.drag || this.touching || this.navigating) return;
+    const items = this.items();
+    if (!items.length) return;
+    const vertical = this.hasAttribute('vertical');
+    const position = vertical ? this.viewport.scrollTop : this.viewport.scrollLeft;
+    const index = this.indexAt(position);
+    if (index === this.currentIndex()) {
+      this.rebase(index);
+      return;
+    }
+    const itemId = items[index]?.getAttribute('item-id') ?? '';
+    this.internalCurrent = true;
+    this.setAttribute('current', String(index));
+    this.internalCurrent = false;
+    this.dispatchEvent(new CustomEvent('change', { detail: { current: index, currentItemId: itemId, source: 'touch' } }));
+    this.syncDots(index);
+    this.dispatchEvent(new CustomEvent('animationfinish', { detail: { current: index, currentItemId: itemId, source: 'touch' } }));
+    this.rebase(index);
+  }
+
+  /** 外部受控 current：change 立即派发，滚动到位后 animationfinish */
+  private applyExternal(index: number) {
+    const item = this.items()[index];
+    if (!item) return;
+    this.navigating = true;
+    this.syncDots(index);
+    this.dispatchEvent(new CustomEvent('change', { detail: { current: index, currentItemId: item.getAttribute('item-id') ?? '', source: '' } }));
+    this.animateToIndex(index, false, () => {
+      this.navigating = false;
+      this.rebase(index);
+      this.dispatchEvent(new CustomEvent('animationfinish', { detail: { current: index, currentItemId: this.items()[index]?.getAttribute('item-id') ?? '', source: '' } }));
+    });
+  }
+
+  private autoAdvance() {
+    if (this.drag || this.touching || this.navigating || document.hidden) return;
+    const items = this.items();
+    const total = items.length;
+    if (total < 2) return;
+    const current = this.currentIndex();
+    if (current + 1 >= total && !this.hasAttribute('circular')) return;
+    const next = (current + 1) % total;
+    const itemId = items[next]?.getAttribute('item-id') ?? '';
+    this.internalCurrent = true;
+    this.setAttribute('current', String(next));
+    this.internalCurrent = false;
+    this.navigating = true;
+    this.dispatchEvent(new CustomEvent('change', { detail: { current: next, currentItemId: itemId, source: 'autoplay' } }));
+    this.syncDots(next);
+    this.animateToIndex(next, true, () => {
+      this.navigating = false;
+      this.rebase(next);
+      this.dispatchEvent(new CustomEvent('animationfinish', { detail: { current: next, currentItemId: items[next]?.getAttribute('item-id') ?? '', source: 'autoplay' } }));
+    });
+  }
+
+  private animateToIndex(index: number, forward: boolean, done: () => void) {
+    const total = this.items().length;
+    const size = this.itemExtent();
+    let target = index * size;
+    if (this.circularActive() && total) {
+      let delta = (((index - this.layoutIndex) % total) + total) % total;
+      // 受控切换取最短方向，自动播放固定向前
+      if (!forward && delta > total / 2) delta -= total;
+      target = this.anchor() + delta * size;
+    }
+    this.animatePosition(target, this.durationMs(), done);
+  }
+
+  private animatePosition(target: number, duration: number, done: () => void) {
+    this.stopAnimation();
+    const vertical = this.hasAttribute('vertical');
+    const read = () => (vertical ? this.viewport.scrollTop : this.viewport.scrollLeft);
+    const write = (value: number) => {
+      if (vertical) this.viewport.scrollTop = value;
+      else this.viewport.scrollLeft = value;
+    };
+    const start = read();
+    if (duration <= 0 || Math.abs(target - start) < 1 || document.hidden) {
+      write(target);
+      done();
+      return;
+    }
+    // mandatory snap 会把逐帧写入吸回最近的页，动画期间先关掉，结束再恢复
+    this.viewport.style.scrollSnapType = 'none';
+    const ease = this.easingFn();
+    const began = performance.now();
+    const step = (now: number) => {
+      const progress = Math.min(1, Math.max(0, (now - began) / duration));
+      write(start + (target - start) * ease(progress));
+      if (progress < 1) {
+        this.animationFrame = requestAnimationFrame(step);
+        return;
+      }
+      this.animationFrame = null;
+      this.restoreSnap();
+      done();
+    };
+    this.animationFrame = requestAnimationFrame(step);
+  }
+
+  private stopAnimation() {
+    if (this.animationFrame !== null) {
+      cancelAnimationFrame(this.animationFrame);
+      this.animationFrame = null;
+      this.restoreSnap();
+    }
+  }
+
+  private restoreSnap() {
+    const vertical = this.hasAttribute('vertical');
+    this.viewport.style.scrollSnapType = this.drag ? 'none' : vertical ? 'y mandatory' : 'x mandatory';
+  }
+
+  private durationMs() {
+    const value = Number(this.getAttribute('duration') ?? 500);
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  }
+
+  private easingFn(): (t: number) => number {
+    switch (this.getAttribute('easing-function')) {
+      case 'linear':
+        return t => t;
+      case 'easeInCubic':
+        return t => t * t * t;
+      case 'easeOutCubic':
+        return t => 1 - Math.pow(1 - t, 3);
+      default:
+        return t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+    }
+  }
+
+  /** 回到当前页的稳定布局：初始挂载、尺寸变化、非 current 属性更新时调用 */
+  private resetLayout() {
+    this.stopAnimation();
+    this.navigating = false;
+    const items = this.items();
+    const index = this.currentIndex();
+    this.layoutIndex = items.length ? Math.min(Math.max(index, 0), items.length - 1) : 0;
+    this.syncStyle();
+    const vertical = this.hasAttribute('vertical');
+    const position = this.circularActive() ? this.anchor() : items[index] ? index * this.itemExtent() : vertical ? this.viewport.scrollTop : this.viewport.scrollLeft;
+    if (vertical) this.viewport.scrollTop = position;
+    else this.viewport.scrollLeft = position;
+    this.lastPosition = vertical ? this.viewport.scrollTop : this.viewport.scrollLeft;
+    this.syncDots();
+  }
+
+  /** circular 落位后把当前页挪回锚点：视觉不变，但两侧重新有相邻页 */
+  private rebase(index: number) {
+    if (!this.circularActive() || this.drag || this.touching) return;
+    const items = this.items();
+    if (!items.length) return;
+    this.layoutIndex = ((index % items.length) + items.length) % items.length;
+    this.syncStyle();
+    const vertical = this.hasAttribute('vertical');
+    const anchor = this.anchor();
+    if (vertical) this.viewport.scrollTop = anchor;
+    else this.viewport.scrollLeft = anchor;
+    this.lastPosition = vertical ? this.viewport.scrollTop : this.viewport.scrollLeft;
+  }
+
+  private indexAt(position: number) {
+    const items = this.items();
+    const total = items.length;
+    if (!total) return 0;
+    const size = this.itemExtent();
+    if (!size) return this.currentIndex();
+    if (this.circularActive()) {
+      const delta = Math.round((position - this.anchor()) / size);
+      return (((this.layoutIndex + delta) % total) + total) % total;
+    }
+    return Math.min(total - 1, Math.max(0, Math.round(position / size)));
+  }
+
+  private circularActive() {
+    // 两页时没有可挂到左侧的“上一页”，退化为线性布局，circular 只影响自动播放回绕
+    return this.hasAttribute('circular') && this.items().length > 2;
+  }
+
+  private anchor() {
+    return this.circularActive() ? this.itemExtent() : 0;
+  }
+
+  private syncDots(active = this.currentIndex()) {
     if (!this.hasAttribute('indicator-dots')) {
       this.dots?.remove();
       this.dots = null;
+      this.dotIndex = active;
       return;
     }
     if (!this.dots) {
@@ -1878,17 +2084,22 @@ class WxSwiper extends HTMLElement {
       this.surface.appendChild(this.dots);
     }
     this.dots.classList.toggle('vertical', this.hasAttribute('vertical'));
-    const current = Number(this.getAttribute('current') ?? 0) || 0;
     const color = this.getAttribute('indicator-color') ?? 'rgba(0,0,0,.3)';
     const activeColor = this.getAttribute('indicator-active-color') ?? '#000';
-    this.dots.replaceChildren(
-      ...this.items().map((_, index) => {
-        const dot = document.createElement('span');
-        dot.className = 'dot';
-        dot.style.background = index === current ? activeColor : color;
-        return dot;
-      })
-    );
+    const items = this.items();
+    if (this.dots.childElementCount !== items.length) {
+      this.dots.replaceChildren(
+        ...items.map(() => {
+          const dot = document.createElement('span');
+          dot.className = 'dot';
+          return dot;
+        })
+      );
+    }
+    this.dotIndex = active;
+    Array.from(this.dots.children).forEach((dot, index) => {
+      (dot as HTMLElement).style.background = index === active ? activeColor : color;
+    });
   }
 
   private items(): HTMLElement[] {
@@ -1911,16 +2122,27 @@ class WxSwiper extends HTMLElement {
     const size = this.itemExtent();
     const previous = normalizeSize(this.getAttribute('previous-margin') ?? 0);
     const next = normalizeSize(this.getAttribute('next-margin') ?? 0);
-    this.items().forEach((item, index) => {
+    const items = this.items();
+    const circular = this.circularActive();
+    const total = items.length;
+    items.forEach((item, index) => {
+      // circular：当前页贴第一屏，最后一页挂到左侧一屏当“上一页”
+      let offset = index * size;
+      if (circular) {
+        const delta = (((index - this.layoutIndex) % total) + total) % total;
+        offset = delta === total - 1 ? 0 : (delta + 1) * size;
+      }
       item.style.width = vertical ? '100%' : `${size}px`;
       item.style.height = vertical ? `${size}px` : '100%';
-      item.style.left = vertical ? '0' : `${previous + index * size}px`;
-      item.style.top = vertical ? `${previous + index * size}px` : '0';
+      item.style.left = vertical ? '0' : `${previous + offset}px`;
+      item.style.top = vertical ? `${previous + offset}px` : '0';
       item.style.scrollSnapAlign = 'start';
       item.style.scrollMarginLeft = vertical ? '0' : `${previous}px`;
       item.style.scrollMarginTop = vertical ? `${previous}px` : '0';
     });
-    const end = Math.max(0, previous + this.items().length * size + next - 1);
+    const end = circular && total
+      ? previous + (total - 1 + this.visibleCount()) * size + next
+      : Math.max(0, previous + total * size + next - 1);
     this.extentMarker.style.left = vertical ? '0' : `${end}px`;
     this.extentMarker.style.top = vertical ? `${end}px` : '0';
   }
@@ -1935,29 +2157,6 @@ class WxSwiper extends HTMLElement {
     return Number(this.getAttribute('current') ?? 0) || 0;
   }
 
-  private applyCurrent(smooth = true) {
-    const index = this.currentIndex();
-    const target = this.items()[index];
-    if (!target) return;
-    const vertical = this.hasAttribute('vertical');
-    this.viewport.scrollTo({ [vertical ? 'top' : 'left']: index * this.itemExtent(), behavior: smooth ? 'smooth' : 'auto' });
-  }
-
-  private settle() {
-    const vertical = this.hasAttribute('vertical');
-    const size = this.itemExtent();
-    if (!size) return;
-    const index = Math.round((vertical ? this.viewport.scrollTop : this.viewport.scrollLeft) / size);
-    if (this.controlledIndex !== null) return;
-    if (String(index) === this.getAttribute('current')) return;
-    this.internalCurrent = true;
-    this.setAttribute('current', String(index));
-    this.internalCurrent = false;
-    this.dispatchEvent(new CustomEvent('change', { detail: { current: index, currentItemId: this.items()[index]?.getAttribute('item-id') ?? '', source: 'touch' } }));
-    this.syncDots();
-    this.dispatchEvent(new CustomEvent('animationfinish', { detail: { current: index, currentItemId: this.items()[index]?.getAttribute('item-id') ?? '', source: 'touch' } }));
-  }
-
   private syncAutoplay() {
     if (this.timer) {
       clearInterval(this.timer);
@@ -1965,20 +2164,7 @@ class WxSwiper extends HTMLElement {
     }
     if (this.getAttribute('autoplay') === null) return;
     const interval = Number(this.getAttribute('interval') ?? 5000) || 5000;
-    this.timer = setInterval(() => {
-      const total = this.items().length;
-      if (!total) return;
-      const current = Number(this.getAttribute('current') ?? 0) || 0;
-      const next = current + 1 >= total ? (this.hasAttribute('circular') ? 0 : current) : current + 1;
-      if (next === current) return;
-      this.internalCurrent = true;
-      this.setAttribute('current', String(next));
-      this.internalCurrent = false;
-      this.applyCurrent(true);
-      this.syncDots();
-      this.dispatchEvent(new CustomEvent('change', { detail: { current: next, currentItemId: this.items()[next]?.getAttribute('item-id') ?? '', source: 'autoplay' } }));
-      this.dispatchEvent(new CustomEvent('animationfinish', { detail: { current: next, currentItemId: this.items()[next]?.getAttribute('item-id') ?? '', source: 'autoplay' } }));
-    }, interval);
+    this.timer = setInterval(() => this.autoAdvance(), Math.max(16, interval));
   }
 }
 

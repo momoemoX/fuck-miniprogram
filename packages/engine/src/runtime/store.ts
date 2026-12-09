@@ -217,6 +217,13 @@ export class Store {
         continue;
       }
       const previous = this.dependencyPaths(segments);
+      // 数组下标写入可能改变长度；`.length` 依赖挂在 <list>/length 分支上，
+      // 不在下标路径的失效范围里，需要按写入前后的长度单独判断。
+      const indexSegment = segments[segments.length - 1] ?? '';
+      const parentPath = segments.slice(0, -1);
+      const isIndexWrite = /^\d+$/.test(indexSegment);
+      const listBefore = isIndexWrite ? getByPath(this.data, parentPath) : null;
+      const lengthBefore = Array.isArray(listBefore) ? listBefore.length : -1;
       assign(this.data, segments, patch[key]);
       const value = viewValue(patch[key]);
       if (value === undefined) continue;
@@ -225,6 +232,11 @@ export class Store {
       this.viewData = assignSnapshot(this.viewData, segments, value);
       const next = this.dependencyPaths(segments);
       for (const dep of [...previous.paths, ...next.paths]) this.invalidate(dep);
+      if (isIndexWrite) {
+        const listAfter = getByPath(this.data, parentPath);
+        const lengthAfter = Array.isArray(listAfter) ? listAfter.length : -1;
+        if (lengthAfter !== lengthBefore) this.invalidate([...parentPath, 'length']);
+      }
       for (const [id, { path, keys }] of next.lists) {
         if (keys !== previous.lists.get(id)?.keys) {
           // 增删或重排：列表本身和每一项都要重新对账

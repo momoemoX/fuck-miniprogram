@@ -27,6 +27,10 @@ describe('网络 mock helper',()=>{
     await fulfill();
     expect(await page.evaluate(async()=>{const w=window as any;const req=(o:any)=>new Promise<any>((res,rej)=>w.wx.request({...o,success:res,fail:rej}));const mock=w.__FMP__.createMockPlatform({routes:[{match:'/a',response:{data:'mocked'}}]});mock.install();const hit=await req({url:'https://api.test/a'});mock.teardown();const real=await req({url:'https://api.test/a'});mock.reset([{match:'/b',response:{data:'b'}}]);mock.install();const next=await req({url:'https://api.test/b'});return [hit.data,real.data.real,next.data,mock.calls.length,mock.manager?true:false];})).toEqual(['mocked',true,'b',1,true]);
   });
+  it('delay 命中后延迟返回，模拟真实网络时序',async()=>{
+    await fulfill();
+    expect(await page.evaluate(async()=>{const w=window as any;const mock=w.__FMP__.createMockPlatform({routes:[{match:'/slow',delay:150,response:{data:'slow'}}]});mock.install();const start=Date.now();const res=await new Promise<any>((res,rej)=>w.wx.request({url:'https://api.test/slow',success:res,fail:rej}));return [res.data,Date.now()-start>=120];})).toEqual(['slow',true]);
+  });
   it('restartMiniProgram 销毁拦截，重新 install 后恢复',async()=>{
     await fulfill();
     expect(await page.evaluate(async()=>{const w=window as any;const req=(o:any)=>new Promise<any>((res,rej)=>w.wx.request({...o,success:res,fail:rej}));const mock=w.__FMP__.createMockPlatform({routes:[{match:'/a',response:{data:'mocked'}}]});mock.install();const before=await req({url:'https://api.test/a'});await w.wx.restartMiniProgram({});const stale=await req({url:'https://api.test/a'});mock.install();const after=await req({url:'https://api.test/a'});return [before.data,stale.data.real,after.data];})).toEqual(['mocked',true,'mocked']);

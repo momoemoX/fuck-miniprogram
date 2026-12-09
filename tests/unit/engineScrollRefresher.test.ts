@@ -13,7 +13,8 @@ const definition = `Page({
   onRefresh(e) { this.record('refresh', e); },
   onAbort(e) { this.record('abort', e); },
   onRestore(e) { this.record('restore', e); },
-  onScroll() { this.record('scroll'); }
+  onScroll() { this.record('scroll'); },
+  onTap() { this.record('tap'); }
 })`;
 
 const template =
@@ -21,6 +22,7 @@ const template =
   ' refresher-triggered="{{triggered}}" refresher-default-style="{{style}}" refresher-background="{{background}}"' +
   ' bindrefresherpulling="onPulling" bindrefresherrefresh="onRefresh" bindrefresherabort="onAbort"' +
   ' bindrefresherrestore="onRestore" bindscroll="onScroll">' +
+  '<view id="tap-target" style="height:44px;background:#ddd" bindtap="onTap">tap</view>' +
   '<view style="height:600px;background:#eee">tall</view>' +
   '</scroll-view>';
 
@@ -42,6 +44,20 @@ async function pull(target: Page, distance: number, steps = 8) {
   await touch('touchEnd', y0 + distance);
   await target.waitForTimeout(200);
   await cdp.detach();
+}
+
+async function mousePull(target: Page, distance: number, steps = 8) {
+  const box = await target.locator('#sv').boundingBox();
+  const x = box!.x + box!.width / 2;
+  const y0 = box!.y + 20;
+  await target.mouse.move(x, y0);
+  await target.mouse.down();
+  for (let i = 1; i <= steps; i++) {
+    await target.mouse.move(x, y0 + (distance * i) / steps, { steps: 1 });
+    await target.waitForTimeout(16);
+  }
+  await target.mouse.up();
+  await target.waitForTimeout(200);
 }
 
 const trace = (target: Page) => target.evaluate(() => (window as any).__FMP__.currentPage().trace as string[]);
@@ -98,6 +114,32 @@ describe('scroll-view 下拉刷新', () => {
     const events = await trace(page);
     expect(events[events.length - 1]).toBe('restore:120');
     expect((await refresherState(page)).height).toBe('0px');
+  });
+
+  it('桌面鼠标拖拽下拉同样派发 pulling 并触发 refresh', async () => {
+    await mousePull(page, 120);
+    const events = await trace(page);
+    expect(events.filter(e => e.startsWith('pulling')).length).toBeGreaterThan(1);
+    expect(events[events.length - 1]).toBe('refresh:120');
+    expect((await refresherState(page)).height).toBe('65px');
+  });
+
+  it('顶部点击仍派发 tap，不被下拉手势吞掉', async () => {
+    const box = await page.locator('#tap-target').boundingBox();
+    await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    await page.waitForTimeout(150);
+    expect(await trace(page)).toContain('tap');
+  });
+
+  it('鼠标在已滚动位置只拖动内容，不派发刷新事件', async () => {
+    await page.evaluate(() => {
+      (document.querySelector('#sv') as HTMLElement).scrollTop = 80;
+    });
+    await page.waitForTimeout(120);
+    await mousePull(page, 120);
+    const events = await trace(page);
+    expect(events.some(e => e.startsWith('pulling') || e.startsWith('refresh') || e.startsWith('abort'))).toBe(false);
+    expect(await page.evaluate(() => (document.querySelector('#sv') as HTMLElement).scrollTop)).toBeLessThan(80);
   });
 
   it('已经滚动出去时下拉不接管手势也不派发刷新事件', async () => {

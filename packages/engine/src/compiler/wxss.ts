@@ -1,5 +1,5 @@
 import { walkRules, splitSelectors } from '../css';
-import { rpxToCalc } from '../rpx';
+import { lengthToCalc } from '../rpx';
 import { isRelativeAssetUrl, relativeAssetUrl, resolveAssetUrl } from '../runtime/asset-url';
 
 /**
@@ -68,7 +68,7 @@ function mapTags(selector: string): string {
 }
 
 /** 内联 style 里的 rpx 也要换算（WXML 支持 style="width: 100rpx"） */
-export { rpxToCalc } from '../rpx';
+export { lengthToCalc, rpxToCalc } from '../rpx';
 
 function stripCssComments(source: string): string {
   let out = '';
@@ -100,7 +100,7 @@ function stripCssComments(source: string): string {
 }
 
 export function compileWxss(source: string): string {
-  const base = rpxToCalc(stripCssComments(source))
+  const base = lengthToCalc(stripCssComments(source))
     // 原来的右括号会保留，所以这里不补右括号
     .replace(RX_SAFE_AREA, 'var(--fmp-safe-area-inset-$1')
     .replace(RX_PAGE, '$1fmp-page');

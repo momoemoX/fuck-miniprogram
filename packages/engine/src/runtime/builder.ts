@@ -34,7 +34,7 @@ import { classNames } from './styles';
 import { cloneData, equalData } from './definition';
 import { descriptorOf, flushDescriptorCalls, refreshDescriptorAttributes } from './wxs-descriptor';
 import { Holder, KEY_MARK, Store, type Scope } from './store';
-import { rpxToCalc } from '../rpx';
+import { lengthToCalc } from '../rpx';
 
 interface CondBranch {
   deps: string[][];
@@ -75,6 +75,26 @@ const TAG_PREFIX = 'fmp-';
 export function str(value: unknown): string {
   if (value === undefined) return '';
   return typeof value === 'string' ? value : String(value);
+}
+
+/** Vue 风格的动态 class：字符串、数组（可嵌套）与对象（{ name: enabled }）统一拍平成空格分隔。 */
+function classText(value: unknown): string {
+  const names: string[] = [];
+  const visit = (item: unknown) => {
+    if (item == null || item === false) return;
+    if (Array.isArray(item)) {
+      for (const child of item) visit(child);
+      return;
+    }
+    if (typeof item === 'object') {
+      for (const [name, enabled] of Object.entries(item)) if (enabled) names.push(name);
+      return;
+    }
+    const text = String(item).trim();
+    if (text) names.push(text);
+  };
+  visit(value);
+  return names.join(' ');
 }
 
 const PIXEL_KEYS = new Set(['width', 'height', 'top', 'left', 'bottom', 'right']);
@@ -305,7 +325,7 @@ export class Builder {
   }
 
   classes(el: Element, value: unknown) {
-    const text = value == null ? '' : str(value);
+    const text = classText(value);
     if (this.instance.__applyClasses) {
       this.instance.__applyClasses(el, text);
       if (!this.classNodes.has(el)) {
@@ -352,7 +372,7 @@ export class Builder {
     // 数组 / 对象属性保留结构：picker 的 range、value 都要按原类型读取
     let text = value == null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
     // 内联 style 里的 rpx 也要换算
-    if (name === 'style' && text.includes('rpx')) text = rpxToCalc(text);
+    if (name === 'style' && /rpx|vw|vh/.test(text)) text = lengthToCalc(text);
     setBoundAttribute(el, name, value, text);
     // 没人观察这个属性且值没变时不重写：setAttribute 值相同也会触发 attributeChangedCallback
     if (observesAttribute(el, name) || el.getAttribute(name) !== text) el.setAttribute(name, text);

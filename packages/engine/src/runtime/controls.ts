@@ -97,6 +97,11 @@ class WxScrollView extends HTMLElement {
     this.addEventListener('touchmove', this.onTouchMove, { passive: false });
     this.addEventListener('touchend', this.onTouchEnd, { passive: true });
     this.addEventListener('touchcancel', this.onTouchEnd, { passive: true });
+    // 桌面预览用鼠标拖拽模拟触摸下拉（原生 touch 序列只在触摸输入时产生）
+    this.addEventListener('pointerdown', this.onMousePullStart, { passive: true });
+    this.addEventListener('pointermove', this.onMousePullMove, { passive: true });
+    this.addEventListener('pointerup', this.onMousePullEnd, { passive: true });
+    this.addEventListener('pointercancel', this.onMousePullEnd, { passive: true });
     this.observer = new MutationObserver(() => {
       this.syncRefresher();
     });
@@ -303,16 +308,16 @@ class WxScrollView extends HTMLElement {
     fire(this, 'dragend', { scrollTop: this.scrollTop, scrollLeft: this.scrollLeft, velocity: this.dragVelocity });
   };
 
-  private onTouchStart = (event: TouchEvent) => {
+  private beginPull(clientY: number) {
     if (!boolAttr(this, 'refresher-enabled') || this.refreshing) return;
-    if (this.scrollTop > 0 || !event.touches.length) return;
-    this.pullOrigin = event.touches[0].clientY;
+    if (this.scrollTop > 0) return;
+    this.pullOrigin = clientY;
     this.pullDistance = 0;
-  };
+  }
 
-  private onTouchMove = (event: TouchEvent) => {
-    if (this.pullOrigin === null || !event.touches.length) return;
-    const delta = event.touches[0].clientY - this.pullOrigin;
+  private updatePull(clientY: number) {
+    if (this.pullOrigin === null) return;
+    const delta = clientY - this.pullOrigin;
     if (delta <= 0 || this.scrollTop > 0) {
       if (this.pullDistance) {
         this.pullDistance = 0;
@@ -321,14 +326,13 @@ class WxScrollView extends HTMLElement {
       this.pullOrigin = null;
       return;
     }
-    event.preventDefault();
     if (delta === this.pullDistance) return;
     this.pullDistance = delta;
     this.renderRefresher();
     fire(this, 'refresherpulling', { dy: delta });
-  };
+  }
 
-  private onTouchEnd = () => {
+  private commitPull() {
     if (this.pullOrigin === null) return;
     const dy = this.pullDistance;
     this.pullOrigin = null;
@@ -341,6 +345,43 @@ class WxScrollView extends HTMLElement {
       this.renderRefresher();
       fire(this, 'refresherabort', { dy });
     }
+  }
+
+  private onTouchStart = (event: TouchEvent) => {
+    if (!event.touches.length) return;
+    this.beginPull(event.touches[0].clientY);
+  };
+
+  private onTouchMove = (event: TouchEvent) => {
+    if (this.pullOrigin === null || !event.touches.length) return;
+    // 下拉全程接管触摸滑动，阻止浏览器原生滚动
+    if (event.touches[0].clientY > this.pullOrigin && this.scrollTop === 0) event.preventDefault();
+    this.updatePull(event.touches[0].clientY);
+  };
+
+  private onTouchEnd = () => this.commitPull();
+
+  private onMousePullStart = (event: PointerEvent) => {
+    if (event.pointerType !== 'mouse' || event.button !== 0) return;
+    // 文本框里按下是选择文本，不当作下拉
+    if ((event.target as Element | null)?.closest('input, textarea, select, [contenteditable]')) return;
+    // 不捕获指针：捕获会把随后的 click 重定向到容器，内部按钮的 tap 会全部丢失
+    this.beginPull(event.clientY);
+  };
+
+  private onMousePullMove = (event: PointerEvent) => {
+    if (event.pointerType !== 'mouse' || this.pullOrigin === null) return;
+    if (!(event.buttons & 1)) {
+      // 拖拽在元素外松开时补一次收尾
+      this.commitPull();
+      return;
+    }
+    this.updatePull(event.clientY);
+  };
+
+  private onMousePullEnd = (event: PointerEvent) => {
+    if (event.pointerType !== 'mouse') return;
+    this.commitPull();
   };
 
   /* ------------------------------------------------------- ScrollViewContext */

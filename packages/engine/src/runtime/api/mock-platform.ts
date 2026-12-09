@@ -23,6 +23,8 @@ export interface MockRoute {
   response?: any;
   /** 给了就 reject，走 wx.request 的 fail */
   error?: any;
+  /** 命中后延迟多少毫秒再返回，模拟真实网络时序 */
+  delay?: number;
 }
 
 export interface MockPlatformOptions {
@@ -70,7 +72,7 @@ export function createMockPlatform(options: MockPlatformOptions = {}): MockPlatf
   let manager: any;
   const calls: MockRequestEvent[] = [];
 
-  const handler = (evt: any) => {
+  const handler = async (evt: any) => {
     const record: MockRequestEvent = {
       ...evt,
       method: String(evt?.method ?? 'GET').toUpperCase()
@@ -83,8 +85,9 @@ export function createMockPlatform(options: MockPlatformOptions = {}): MockPlatf
       }
       return evt.request();
     }
+    if (route.delay && route.delay > 0) await new Promise(resolve => setTimeout(resolve, route.delay));
     if (route.error !== undefined) return Promise.reject(route.error);
-    return Promise.resolve({ statusCode: 200, header: {}, ...route.response });
+    return { statusCode: 200, header: {}, ...route.response };
   };
 
   return {

@@ -12,7 +12,7 @@
 import type { ElementNode, TextNode, WxmlNode, TemplateContent, TemplateMap } from './parser';
 import { attr, hasAttr } from './parser';
 import { compileExpr, isDynamic, splitExpression } from './expr';
-import { rpxToCalc } from './wxss';
+import { lengthToCalc } from './wxss';
 
 const EVENT_PREFIXES = [
   'capture-catch:',
@@ -406,7 +406,7 @@ function emitAttrs(e: Emitter, node: ElementNode, varName: string) {
     }
 
     if (!isDynamic(value)) {
-      const staticValue = name === 'style' && typeof value === 'string' && value.includes('rpx') ? rpxToCalc(value) : value;
+      const staticValue = name === 'style' && typeof value === 'string' && /rpx|vw|vh/.test(value) ? lengthToCalc(value) : value;
       e.line(`$.attribute(${varName}, ${JSON.stringify(name)}, ${JSON.stringify(staticValue)});`);
       continue;
     }
@@ -462,7 +462,7 @@ function emitComponent(e: Emitter, node: ElementNode, parentVar: string) {
     if (name === 'class' || name === 'id' || name === 'style' || name.startsWith('data-') || name.startsWith('mark:') || name === 'slot') {
       if (value === true) continue;
       if (!isDynamic(value)) {
-        const staticValue = name === 'style' && typeof value === 'string' && value.includes('rpx') ? rpxToCalc(value) : value;
+        const staticValue = name === 'style' && typeof value === 'string' && /rpx|vw|vh/.test(value) ? lengthToCalc(value) : value;
         if (name === 'class') e.line(`$.classes(${varName}, ${JSON.stringify(staticValue)});`);
         else e.line(`$.attribute(${varName}, ${JSON.stringify(name)}, ${JSON.stringify(staticValue)});`);
       } else {

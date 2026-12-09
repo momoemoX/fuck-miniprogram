@@ -55,7 +55,16 @@ function skipUrl(source: string, open: number): number {
   return source.length;
 }
 
-export function rpxToCalc(source: string): string {
+/** 视口相对单位 → 运行时按设备尺寸注入的 CSS 变量 */
+const UNIT_VARS: Record<string, string> = {
+  rpx: '--fmp-rpx',
+  vw: '--fmp-vw',
+  vh: '--fmp-vh',
+  vmin: '--fmp-vmin',
+  vmax: '--fmp-vmax'
+};
+
+function convertUnits(source: string, units: Record<string, string>): string {
   let out = '';
   let i = 0;
   while (i < source.length) {
@@ -90,14 +99,17 @@ export function rpxToCalc(source: string): string {
       const before = i > 0 ? source[i - 1] : '';
       // 前面紧跟标识符/类名/ID/自定义属性字符（`.w-10rpx`、`abc10rpx`、`#a-10rpx`）时
       // 不是长度 token；直接跟在值分隔符后面的负数（`margin:-10rpx`）仍要换算。
-      if (
-        source.startsWith('rpx', end) &&
-        !IDENT_CHAR.test(source.charAt(end + 3)) &&
-        !(before && NOT_BEFORE.test(before))
-      ) {
-        out += `calc(${number[0]} * var(--fmp-rpx))`;
-        i = end + 3;
-        continue;
+      if (!(before && NOT_BEFORE.test(before))) {
+        let matched = false;
+        for (const [unit, variable] of Object.entries(units)) {
+          if (source.startsWith(unit, end) && !IDENT_CHAR.test(source.charAt(end + unit.length))) {
+            out += `calc(${number[0]} * var(${variable}))`;
+            i = end + unit.length;
+            matched = true;
+            break;
+          }
+        }
+        if (matched) continue;
       }
       out += number[0];
       i = end;
@@ -107,6 +119,15 @@ export function rpxToCalc(source: string): string {
     i++;
   }
   return out;
+}
+
+export function rpxToCalc(source: string): string {
+  return convertUnits(source, { rpx: UNIT_VARS.rpx });
+}
+
+/** rpx / vw / vh / vmin / vmax 一次性换算；vw 等相对单位按模拟设备视口而不是浏览器窗口 */
+export function lengthToCalc(source: string): string {
+  return convertUnits(source, UNIT_VARS);
 }
 
 export const convertRpx = rpxToCalc;

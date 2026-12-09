@@ -151,7 +151,7 @@ export function getApp(options?: { allowDefault?: boolean }) {
 }
 
 const PAGE_CSS = `
-:root { --fmp-rpx: 0.5px; }
+:root { --fmp-rpx: 0.5px; --fmp-vw: 3.75px; --fmp-vh: 6.67px; --fmp-vmin: 3.75px; --fmp-vmax: 6.67px; }
 html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
 body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
 .fmp-pages { --fmp-pull: 0px; }
@@ -194,15 +194,25 @@ fmp-page [hidden] { display: none !important; }
 .fmp-scan-actions button + button { border-left: 1px solid rgba(255,255,255,.12); }
 `;
 
-function injectStyles(screenWidth: number) {
+/** 视口单位按「页面可用视口」换算：vw 取 windowWidth，vh 取 windowHeight（不是 screenHeight）。 */
+function syncViewportUnits(width: number, height: number) {
+  const root = document.documentElement.style;
+  root.setProperty('--fmp-vw', `${width / 100}px`);
+  root.setProperty('--fmp-vh', `${height / 100}px`);
+  root.setProperty('--fmp-vmin', `${Math.min(width, height) / 100}px`);
+  root.setProperty('--fmp-vmax', `${Math.max(width, height) / 100}px`);
+}
+
+function injectStyles(device: DeviceProfile) {
   const style = document.createElement('style');
   style.setAttribute('data-fmp', 'page');
   style.textContent = PAGE_CSS + NATIVE_CSS;
   document.head.appendChild(style);
 
-  // rpx 基准是「页面宽度」，外壳里的页面宽度就是设备宽度（不是浏览器窗口）
-  const sync = () => document.documentElement.style.setProperty('--fmp-rpx', `${screenWidth / 750}px`);
-  sync();
+  // 页面宽度就是设备宽度（不是浏览器窗口）；rpx / vw 先按设备宽度注入，
+  // vh 在 shell 建好后用真实的 windowHeight 覆盖（原生导航栏 / tabBar 都会占高度）。
+  document.documentElement.style.setProperty('--fmp-rpx', `${device.screenWidth / 750}px`);
+  syncViewportUnits(device.screenWidth, device.screenHeight - device.statusBarHeight - 44);
 }
 
 interface PageRecord {
@@ -654,11 +664,12 @@ class Runtime {
   async start() {
     await this.ready;
     if (this.destroyed) return;
-    injectStyles(this.device.screenWidth);
+    injectStyles(this.device);
     defineNativeElements();
     setNavigator((url, openType) => this.navigate(url, openType === 'redirect' ? 'redirect' : 'navigate'));
 
     this.shell = new PhoneShell(this.device, this.container);
+    syncViewportUnits(this.device.screenWidth, this.shell.windowHeight());
     // 触摸序列 / 长按 / hover-class / catchtouchmove 都由手势层统一处理
     this.bindings.push(installGestureLayer(() => this.top()?.el ?? null));
     this.shell.on({
@@ -1278,6 +1289,7 @@ class Runtime {
       this.shell.setCustomTabBarMode(false);
     }
     this.shell.renderTabBar(this.tabRoutes.includes(route) ? route : null);
+    syncViewportUnits(this.device.screenWidth, this.shell.windowHeight());
     this.applySafeArea(this.top());
   }
 

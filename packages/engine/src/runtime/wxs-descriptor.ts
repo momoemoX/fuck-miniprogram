@@ -11,7 +11,7 @@
 import { invoke } from './callbacks';
 import { readDataset } from './events';
 import { selectElements } from './selectors';
-import { rpxToCalc } from '../rpx';
+import { lengthToCalc } from '../rpx';
 
 export interface Descriptor {
   selectComponent(selector: string): unknown;
@@ -52,12 +52,12 @@ export function refreshDescriptorAttributes(el: Element) {
 }
 function applyStyle(el: Element, style: string | Record<string, unknown>) {
   const declarations = document.createElement('div').style;
-  if (typeof style === 'string') declarations.cssText = rpxToCalc(style);
+  if (typeof style === 'string') declarations.cssText = lengthToCalc(style);
   else for (const [name, value] of Object.entries(style ?? {})) {
     if (value == null) continue;
     const key = kebab(name);
     const text = typeof value === 'number' && !unitless.has(key) ? `${value}px` : String(value);
-    declarations.setProperty(key, rpxToCalc(text));
+    declarations.setProperty(key, lengthToCalc(text));
   }
   for (const name of Array.from(declarations)) overlay(el).styles.set(name, declarations.getPropertyValue(name));
   refreshDescriptorAttributes(el);

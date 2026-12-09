@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { convertRpx, rpxToCalc } from '../../packages/engine/src/rpx';
+import { convertRpx, lengthToCalc, rpxToCalc } from '../../packages/engine/src/rpx';
 import { compileWxss } from '../../packages/engine/src/compiler/wxss';
 
 const calc = (size: string) => `calc(${size} * var(--fmp-rpx))`;
@@ -74,5 +74,34 @@ describe('rpx 词法换算', () => {
 
   it('convertRpx 是 rpxToCalc 的同义导出', () => {
     expect(convertRpx).toBe(rpxToCalc);
+  });
+});
+
+describe('视口单位换算（lengthToCalc）', () => {
+  it('vw / vh / vmin / vmax 换算到设备视口变量', () => {
+    expect(lengthToCalc('width:100vw')).toBe('width:calc(100 * var(--fmp-vw))');
+    expect(lengthToCalc('height:50vh')).toBe('height:calc(50 * var(--fmp-vh))');
+    expect(lengthToCalc('width:20vmin')).toBe('width:calc(20 * var(--fmp-vmin))');
+    expect(lengthToCalc('height:20vmax')).toBe('height:calc(20 * var(--fmp-vmax))');
+    expect(lengthToCalc('margin:-10vw')).toBe('margin:calc(-10 * var(--fmp-vw))');
+    expect(lengthToCalc('padding:10vw 20vh')).toBe('padding:calc(10 * var(--fmp-vw)) calc(20 * var(--fmp-vh))');
+  });
+
+  it('rpx 与视口单位同批换算，字符串 / 注释 / url 不被误改', () => {
+    expect(lengthToCalc('width:100rpx;height:100vw')).toBe(`width:${calc('100')};height:calc(100 * var(--fmp-vw))`);
+    expect(lengthToCalc('background:url("/a-10vw.png")')).toBe('background:url("/a-10vw.png")');
+    expect(lengthToCalc('content:"20vw"')).toBe('content:"20vw"');
+    expect(lengthToCalc('/* 10vw */width:10vw')).toBe('/* 10vw */width:calc(10 * var(--fmp-vw))');
+  });
+
+  it('后面紧跟标识符字符时不是长度 token', () => {
+    expect(lengthToCalc('width:10vwx')).toBe('width:10vwx');
+    expect(lengthToCalc('.w-10vw { width: 20vw }')).toBe('.w-10vw { width: calc(20 * var(--fmp-vw)) }');
+  });
+
+  it('compileWxss 同样换算 vw / vh', () => {
+    const compiled = compileWxss('.nav { position: fixed; width: 100vw; height: 50vh; }');
+    expect(compiled).toContain('width: calc(100 * var(--fmp-vw))');
+    expect(compiled).toContain('height: calc(50 * var(--fmp-vh))');
   });
 });

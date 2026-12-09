@@ -79,6 +79,24 @@ describe('引擎数据更新', () => {
     expect(visible).toBe('{"name":"B"}');
   });
 
+  it('按下标写入数组项会刷新依赖 .length 的绑定', () => {
+    const store = new Store({ list: [] as any[] });
+    const holder = store.holder(store.rootScope());
+    let visible = -1;
+    store.register(
+      [['list', 'length']],
+      () => {
+        visible = store.data.list.length;
+      },
+      holder
+    );
+
+    store.setData({ 'list[0]': { id: 'a' }, 'list[1]': { id: 'b' } });
+    store.flushSync();
+
+    expect(visible).toBe(2);
+  });
+
   it('绑定刷新抛错后仍能处理下一次数据更新', () => {
     const store = new Store({ value: 0 });
     const holder = store.holder(store.rootScope());

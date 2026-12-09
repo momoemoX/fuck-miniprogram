@@ -119,6 +119,8 @@ export class UiApi {
           this.host.setNavigationBarLoading(false);
           return {};
         }),
+      // Web 宿主没有「返回首页」悬浮按钮，保留为无副作用的成功调用
+      hideHomeButton: (options: any) => invoke('hideHomeButton', options, () => ({})),
       setTopBarText: (options: any) =>
         invoke('setTopBarText', options, opts => {
           const bridged = tryPlatformBridge('setTopBarText', opts);
